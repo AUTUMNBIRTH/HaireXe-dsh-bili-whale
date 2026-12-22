@@ -11,9 +11,16 @@ export function normalizeMessage(row) {
   if(type===5){try{const v=JSON.parse(String(row.content));withdrawn=String(v?.msg_key ?? v?.msg_key_str ?? v)}catch{withdrawn=String(row.content??'')}}
   let text=String(row.content??'')
   try {const j=JSON.parse(text);text=String(j.content??j.text??text)} catch {}
+  // 2026-12-21：图片消息（msg_type=2）以前被整个过滤掉。
+  //   content 是 JSON：{"url":..., "width":..., "height":..., "imageType":...}
+  let image=null
+  if(type===2){
+    try{ const j=JSON.parse(String(row.content??'')); image=String(j.url ?? j.image_url ?? j.img_src ?? '') || null }catch{ image=null }
+    text=''
+  }
   const seq=String(row.msg_seqno??'')
   const key=String(row.msg_key??(seq||crypto.createHash('sha256').update(JSON.stringify([ts,sender,row.content])).digest('hex')))
-  return {ts,sender,text,key,type,withdrawn,seq:/^\d+$/.test(seq)?seq:null}
+  return {ts,sender,text,key,type,withdrawn,seq:/^\d+$/.test(seq)?seq:null,image}
 }
 
 export async function readHistory(owner,headers,state,{baseline=false}={}) {
@@ -41,5 +48,5 @@ export async function readHistory(owner,headers,state,{baseline=false}={}) {
   }
   all.sort((a,b)=>a.ts-b.ts||(a.seq&&b.seq?(BigInt(a.seq)<BigInt(b.seq)?-1:BigInt(a.seq)>BigInt(b.seq)?1:0):a.key.localeCompare(b.key)))
   const withdrawn=new Set(all.filter(r=>r.type===5).map(r=>r.withdrawn))
-  return {all,messages:all.filter(r=>r.type===1&&!withdrawn.has(r.key)&&r.sender===owner&&(r.ts>boundary||(r.ts===boundary&&!known.has(r.key))))}
+  return {all,messages:all.filter(r=>(r.type===1||r.type===2)&&!withdrawn.has(r.key)&&r.sender===owner&&(r.ts>boundary||(r.ts===boundary&&!known.has(r.key))))}
 }
